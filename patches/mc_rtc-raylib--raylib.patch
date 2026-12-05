@@ -1,0 +1,28 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 5d288076..6aa11753 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -173,7 +173,7 @@ library_path_to_linker_flags(__PKG_CONFIG_LIBS_PRIVATE "${LIBS_PRIVATE}")
+ if(STATIC)
+   MESSAGE(STATUS "Building raylib static library")
+   if(${PLATFORM} MATCHES "Web")
+-    set(CMAKE_STATIC_LIBRARY_SUFFIX ".bc")
++    set(CMAKE_STATIC_LIBRARY_SUFFIX ".a")
+   endif()
+ 
+   add_library(raylib_static STATIC ${sources})
+diff --git a/src/raudio.c b/src/raudio.c
+index 3c4c0a6a..a5dcce7f 100644
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -1949,8 +1949,8 @@ static int SaveWAV(Wave wave, const char *fileName)
+     format.sampleRate = wave.sampleRate;
+     format.bitsPerSample = wave.sampleSize;
+     
+-    unsigned char *fileData = NULL;
+-    unsigned int fileDataSize = 0;
++    void *fileData = NULL;
++    size_t fileDataSize = 0;
+     drwav_init_memory_write(&wav, &fileData, &fileDataSize, &format, NULL);
+     drwav_write_pcm_frames(&wav, wave.sampleCount/wave.channels, wave.data);
+     drwav_uninit(&wav);

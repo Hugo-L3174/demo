@@ -1,0 +1,39 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3139a92..57e1e0c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -17,7 +17,7 @@ if(MC_PANDA_WITH_FRANKA)
+ endif()
+ 
+ if(NOT TARGET mc_rtc::mc_control)
+-  find_package(mc_rtc 1.4.0 REQUIRED)
++  find_package(mc_rtc REQUIRED)
+ else()
+   if(MC_RTC_BUILD_STATIC)
+     # We set properties on mc_rbdyn and mc_control_fsm, this requires CMake 3.13
+diff --git a/cmake/Config.cmake.in b/cmake/Config.cmake.in
+index dfa342a..890418c 100644
+--- a/cmake/Config.cmake.in
++++ b/cmake/Config.cmake.in
+@@ -3,7 +3,7 @@
+ set(MC_PANDA_INSTALL_PREFIX "${PACKAGE_PREFIX_DIR}")
+ 
+ include(CMakeFindDependencyMacro)
+-find_package(mc_rtc 1.4.0 REQUIRED)
++find_package(mc_rtc REQUIRED)
+ set(MC_PANDA_WITH_FRANKA @MC_PANDA_WITH_FRANKA@)
+ if(@MC_PANDA_WITH_FRANKA@)
+   find_package(Franka REQUIRED)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index e5e9068..4bd1bd3 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -45,7 +45,7 @@ install(FILES ${devices_HDR} DESTINATION include/mc_panda/devices)
+ # Panda robot module library
+ add_robot(panda panda.cpp panda.h)
+ if(MC_RTC_BUILD_STATIC)
+-  target_link_libraries(mc_rbdyn PRIVATE mc_panda::devices)
++  # target_link_libraries(mc_rbdyn PRIVATE mc_panda::devices)
+   target_include_directories(mc_rbdyn PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+ else()
+   target_link_libraries(panda PRIVATE mc_panda::devices)

@@ -1,0 +1,34 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 99d31b6..399bdd7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -68,7 +68,8 @@ set(PACKAGE_EXTRA_MACROS
+ )
+ 
+ add_subdirectory(src)
+-add_subdirectory(utils)
++# Not needed in static build
++# add_subdirectory(utils)
+ 
+ if(${BUILD_TESTING})
+   add_subdirectory(tests)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 68b5498..3c3225f 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-add_library(mesh_sampling SHARED mesh_sampling.cpp weighted_random_sampling.cpp)
++add_library(mesh_sampling STATIC mesh_sampling.cpp weighted_random_sampling.cpp)
+ 
+ target_link_libraries(mesh_sampling PUBLIC mesh_sampling::assimp Eigen3::Eigen)
+ target_compile_definitions(
+@@ -11,7 +11,8 @@ if(WIN32)
+   target_link_libraries(mesh_sampling PRIVATE Qhull::qhullcpp
+                                               Qhull::qhullstatic_r)
+ else()
+-  target_link_libraries(mesh_sampling PRIVATE Qhull::qhullcpp Qhull::qhull_r)
++  # link to the static reentrant lib instead for the wasm build
++  target_link_libraries(mesh_sampling PRIVATE Qhull::qhullcpp Qhull::qhullstatic_r)
+ endif()
+ 
+ target_include_directories(

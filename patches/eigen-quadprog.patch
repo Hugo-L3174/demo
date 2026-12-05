@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index c969880..f8cd5b3 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -21,7 +21,7 @@ elseif(NOT ${USE_FORTRAN_SUBDIRECTORY})
+   list(APPEND SOURCES ${QUAD_FORT} ${BLAS_FORT})
+ endif()
+ 
+-add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
++add_library(${PROJECT_NAME} STATIC ${SOURCES} ${HEADERS})
+ target_include_directories(
+   ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+                          $<INSTALL_INTERFACE:include>)

@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 595131a..fd82b4b 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -20,7 +20,7 @@ elseif(NOT ${USE_FORTRAN_SUBDIRECTORY})
+   list(APPEND SOURCES ${QLD_FORT})
+ endif()
+ 
+-add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
++add_library(${PROJECT_NAME} STATIC ${SOURCES} ${HEADERS})
+ target_include_directories(
+   eigen-qld PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+                    $<INSTALL_INTERFACE:include>)

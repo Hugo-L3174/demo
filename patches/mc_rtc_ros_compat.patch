@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 89031df..22bcd61 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -54,7 +54,7 @@ if(NOT DISABLE_ROS)
+     jrl_find_package(ament_index_cpp QUIET)
+ endif()
+ 
+-add_library(mc_rtc_ros_compat SHARED src/path.cpp)
++add_library(mc_rtc_ros_compat STATIC src/path.cpp)
+ target_compile_features(mc_rtc_ros_compat PUBLIC cxx_std_17)
+ if(ament_index_cpp_FOUND AND rclcpp_FOUND)
+     message(STATUS "ROS support enabled for mc_rtc_ros_compat")

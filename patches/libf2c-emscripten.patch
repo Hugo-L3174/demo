@@ -1,0 +1,14 @@
+diff --git a/Makefile b/Makefile
+index 45e1de7..1716679 100644
+--- a/Makefile
++++ b/Makefile
+@@ -16,7 +16,8 @@
+ CC = emcc
+ SHELL = /bin/sh
+ CFLAGS = -O2 -DNDEBUG -O
+-PREFIX = ${EMSDK}/upstream/emscripten/system
++# Using shell to interpret correct cache path
++PREFIX = $(shell $(EMSDK)/upstream/emscripten/em-config CACHE)/sysroot
+ INCLUDEDIR = $(PREFIX)/include
+ LIBDIR = $(PREFIX)/lib
+

@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index e5be6488..76e96d94 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -12,7 +12,7 @@
+ # You should have received a copy of the GNU Lesser General Public License
+ # along with state-observation.  If not, see <http://www.gnu.org/licenses/>.
+ 
+-add_library(state-observation SHARED)
++add_library(state-observation STATIC)
+ target_compile_features(state-observation PUBLIC cxx_std_17)
+ target_sources(
+   state-observation

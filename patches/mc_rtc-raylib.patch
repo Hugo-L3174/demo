@@ -1,0 +1,211 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6d3d4df..d9ab313 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,7 +15,7 @@ project(mc-rtc-raylib LANGUAGES C CXX VERSION 0.1.0)
+ 
+ find_package(mc_rtc REQUIRED)
+ 
+-find_package(Boost REQUIRED COMPONENTS program_options)
++find_package(Boost REQUIRED COMPONENTS program_options filesystem)
+ 
+ if(EMSCRIPTEN)
+   set(CMAKE_EXECUTABLE_SUFFIX .html)
+@@ -77,9 +77,9 @@ if(EMSCRIPTEN)
+   file(WRITE ${PROJECT_BINARY_DIR}/assets/controllers/etc/AdmittanceSample.yaml "${CTL_CONF}")
+ 
+   # LIPMWalking configuration
+-  file(READ ${PROJECT_BINARY_DIR}/assets/controllers/etc/LIPMWalking.yaml CTL_CONF)
+-  string(REPLACE "${MC_CONTROLLER_RUNTIME_INSTALL_PREFIX}" "/assets/controllers" CTL_CONF "${CTL_CONF}")
+-  file(WRITE ${PROJECT_BINARY_DIR}/assets/controllers/etc/LIPMWalking.yaml "${CTL_CONF}")
++  # file(READ ${PROJECT_BINARY_DIR}/assets/controllers/etc/LIPMWalking.yaml CTL_CONF)
++  # string(REPLACE "${MC_CONTROLLER_RUNTIME_INSTALL_PREFIX}" "/assets/controllers" CTL_CONF "${CTL_CONF}")
++  # file(WRITE ${PROJECT_BINARY_DIR}/assets/controllers/etc/LIPMWalking.yaml "${CTL_CONF}")
+ 
+   # EndEffector configuration
+   file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/etc/EndEffector.yaml" DESTINATION "${PROJECT_BINARY_DIR}/assets/controllers/etc/")
+@@ -131,7 +131,7 @@ if(EMSCRIPTEN)
+ endif()
+ add_subdirectory(raylib EXCLUDE_FROM_ALL)
+ if(EMSCRIPTEN)
+-  target_compile_options(raylib_static PUBLIC "-matomics" -s USE_PTHREADS=1)
++  target_compile_options(raylib_static PUBLIC "-matomics" "-pthread")
+ endif()
+ 
+ set(imgui_SRC
+@@ -194,11 +194,27 @@ target_link_directories(${PROJECT_NAME} PUBLIC ${ASSIMP_LIBRARY_DIRS})
+ target_link_libraries(${PROJECT_NAME} PUBLIC raylib ${ASSIMP_LIBRARIES} imgui)
+ if(EMSCRIPTEN)
+   set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME index)
+-  set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_FLAGS "-matomics -s USE_PTHREADS=1 -s DISABLE_EXCEPTION_CATCHING=0")
++  set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_FLAGS "-matomics -pthread -s DISABLE_EXCEPTION_CATCHING=0")
+   target_link_libraries(${PROJECT_NAME} PUBLIC "-s USE_GLFW=3")
+-  target_link_libraries(${PROJECT_NAME} PUBLIC IrrXML "-s EXPORTED_RUNTIME_METHODS='[\"ccall\",\"cwrap\"]'" "--shell-file ${PROJECT_SOURCE_DIR}/index.html" "--preload-file assets" "-s USE_PTHREADS=1" "-s PTHREAD_POOL_SIZE=8" "-Wl,--error-limit=0" "-s DISABLE_EXCEPTION_CATCHING=0" "-s TOTAL_MEMORY=512MB" "-matomics" "-s USE_ZLIB=1" "-s ALLOW_MEMORY_GROWTH=1" "--source-map-base http://localhost:8000/" "-Wl,--whole-archive")
++  target_link_libraries(${PROJECT_NAME} PUBLIC IrrXML "-s EXPORTED_RUNTIME_METHODS='[\"ccall\",\"cwrap\"]'" "--shell-file ${PROJECT_SOURCE_DIR}/index.html" "--preload-file assets" "-pthread" "-s PTHREAD_POOL_SIZE=8" "-Wl,--error-limit=0" "-s DISABLE_EXCEPTION_CATCHING=0" "-s TOTAL_MEMORY=512MB" "-matomics" "-s USE_ZLIB=1" "-s ALLOW_MEMORY_GROWTH=1" "--source-map-base http://localhost:8000/" "-Wl,--whole-archive")
+ endif()
+-target_link_libraries(${PROJECT_NAME} PUBLIC mc_rtc::mc_control_fsm mc_rtc::mc_control_client Boost::program_options)
++# Keep mc_rtc libraries inside the --whole-archive block: robots, controllers, etc must be statically linked with everything
++# Other third-party libraries (assimp, qhull etc) need to stay outside to avoid duplicate symbol errors.
++target_link_libraries(
++  ${PROJECT_NAME} PUBLIC
++  mc_rtc::mc_control_fsm
++  mc_rtc::mc_control_client
++  mc_rtc::mc_control
++  mc_rtc::mc_rbdyn
++  mc_rtc::mc_tasks
++  mc_rtc::mc_solver
++  mc_rtc::mc_trajectory
++  mc_rtc::mc_planning
++  mc_rtc::mc_rtc_gui
++  "-Wl,--no-whole-archive"
++  Boost::program_options
++  Boost::filesystem
++)
+ if(TARGET mc_rtc::mc_rtc_ros)
+   target_compile_definitions(${PROJECT_NAME} PUBLIC MC_RTC_HAS_ROS_SUPPORT)
+   target_link_libraries(${PROJECT_NAME} PUBLIC mc_rtc::mc_rtc_ros)
+diff --git a/RobotModel.cpp b/RobotModel.cpp
+index 50f9f28..5f70c81 100644
+--- a/RobotModel.cpp
++++ b/RobotModel.cpp
+@@ -315,12 +315,12 @@ BodyDrawer::BodyDrawer(const std::vector<rbd::parsers::Visual> & v, Shader * sha
+     if(path.extension() == ".obj" || path.extension() == ".gltf" || path.extension() == ".glb")
+     {
+       models_.emplace_back(
+-          new ModelData{LoadModel(path.string().c_str()), static_cast<float>(mesh.scale), WHITE, v.origin});
++          new ModelData{LoadModel(path.string().c_str()), mesh.scaleV, WHITE, v.origin});
+     }
+     else
+     {
+       models_.emplace_back(
+-          new ModelData{LoadModelAdvanced(path.string().c_str()), static_cast<float>(mesh.scale), WHITE, v.origin});
++          new ModelData{LoadModelAdvanced(path.string().c_str()), mesh.scaleV, WHITE, v.origin});
+     }
+     applyMaterial(v, *models_.back());
+ #ifndef __EMSCRIPTEN__
+@@ -333,18 +333,18 @@ BodyDrawer::BodyDrawer(const std::vector<rbd::parsers::Visual> & v, Shader * sha
+   auto fromBox = [&](const rbd::parsers::Visual & v) {
+     const auto & box = boost::get<rbd::parsers::Geometry::Box>(v.geometry.data);
+     Eigen::Vector3f s = box.size.cast<float>();
+-    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshCube(s.x(), s.y(), s.z())), 1.0, WHITE, v.origin});
++    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshCube(s.x(), s.y(), s.z())), {1.0, 1.0, 1.0}, WHITE, v.origin});
+     applyMaterial(v, *models_.back());
+   };
+   auto fromCylinder = [&](const rbd::parsers::Visual & v) {
+     const auto & cylinder = boost::get<rbd::parsers::Geometry::Cylinder>(v.geometry.data);
+-    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshCylinderROS(cylinder.radius, cylinder.length, 32)), 1.0,
++    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshCylinderROS(cylinder.radius, cylinder.length, 32)), {1.0, 1.0, 1.0},
+                                        WHITE, v.origin});
+     applyMaterial(v, *models_.back());
+   };
+   auto fromSphere = [&](const rbd::parsers::Visual & v) {
+     const auto & sphere = boost::get<rbd::parsers::Geometry::Sphere>(v.geometry.data);
+-    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshSphere(sphere.radius, 32, 32)), 1.0, WHITE, v.origin});
++    models_.emplace_back(new ModelData{LoadModelFromMesh(GenMeshSphere(sphere.radius, 32, 32)), {1.0, 1.0, 1.0}, WHITE, v.origin});
+     applyMaterial(v, *models_.back());
+   };
+   for(const auto & visual : v)
+@@ -373,7 +373,7 @@ void BodyDrawer::update(const sva::PTransformd & pose)
+ {
+   for(auto & m : models_)
+   {
+-    m->model.transform = MatrixMultiply(MatrixScale(m->scale, m->scale, m->scale), convert(m->X_b_model * pose));
++    m->model.transform = MatrixMultiply(MatrixScale(m->scale.x(), m->scale.y(), m->scale.z()), convert(m->X_b_model * pose));
+   }
+ }
+ 
+diff --git a/RobotModel.h b/RobotModel.h
+index b93cd18..66857fd 100644
+--- a/RobotModel.h
++++ b/RobotModel.h
+@@ -16,7 +16,7 @@ private:
+   struct ModelData
+   {
+     Model model;
+-    float scale;
++    Eigen::Vector3d scale;
+     Color color;
+     sva::PTransformd X_b_model;
+     ~ModelData();
+diff --git a/SceneState.h b/SceneState.h
+index 9619b74..94cd022 100644
+--- a/SceneState.h
++++ b/SceneState.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "raylib.h"
++#undef PI // Prevent raylib's C PI def to leak into the mc_rtc gui definition
+ 
+ #include <functional>
+ #include <limits>
+diff --git a/main.cpp b/main.cpp
+index fa7171c..9a455aa 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -194,22 +194,12 @@ void StartTicker()
+         auto & robot = gc.robot();
+         for(unsigned i = 0; i < robot.refJointOrder().size(); i++)
+         {
+-#if MC_RTC_VERSION_MAJOR < 2
+           auto jIdx = robot.jointIndexInMBC(i);
+-#else
+-          auto jIdx = robot.refJointIndexToQIndex(i);
+-          auto alphaIdx = robot.refJointIndexToQDotIndex(i);
+-#endif
+           if(jIdx != -1)
+           {
+             auto jointIndex = static_cast<unsigned>(jIdx);
+-#if MC_RTC_VERSION_MAJOR < 2
+             qEnc[i] = robot.mbc().q[jointIndex][0];
+             alphaEnc[i] = robot.mbc().alpha[jointIndex][0];
+-#else
+-            qEnc[i] = robot.q()->value()(jIdx);
+-            alphaEnc[i] = robot.alpha()->value()(alphaIdx);
+-#endif
+           }
+         }
+         gc.setEncoderValues(qEnc);
+@@ -248,11 +238,7 @@ void StartTicker()
+       data.iter = 0;
+       data.gc = std::move(gc_ptr);
+       data.start_t = std::chrono::system_clock::now();
+-#if MC_RTC_VERSION_MAJOR < 2
+       auto & gui = *gc.controller().gui();
+-#else
+-      auto & gui = gc.controller().gui();
+-#endif
+       client_ptr->connect(gc.server(), gui);
+       fps = static_cast<int>(1 / gc.timestep());
+       mc_rtc::log::info("Target background fps: {}", fps);
+diff --git a/widgets/Robot.cpp b/widgets/Robot.cpp
+index 3daa654..90cefb2 100644
+--- a/widgets/Robot.cpp
++++ b/widgets/Robot.cpp
+@@ -46,11 +46,7 @@ void Robot::data(const std::vector<std::string> & params, const std::vector<std:
+   if(robots_)
+   {
+     auto & robot = robots_->robot();
+-#if MC_RTC_VERSION_MAJOR < 2
+     robot.mbc().q = q;
+-#else
+-    robot.q()->set(rbd::paramToVector(robot.mb(), q));
+-#endif
+     robot.posW(posW);
+   }
+   if(display_ && model_)
+diff --git a/widgets/Schema.cpp b/widgets/Schema.cpp
+index 3255246..358e4e3 100644
+--- a/widgets/Schema.cpp
++++ b/widgets/Schema.cpp
+@@ -42,10 +42,6 @@ std::string removeFakeDir(const std::string & in)
+   {
+     return in.substr(fakeDir.size());
+   }
+-  if(in.size() >= fakeDir.size() && in.substr(0, fakeDir.size() - 1) == fakeDir.substr(1))
+-  {
+-    return in.substr(fakeDir.size() - 1);
+-  }
+   return in;
+ }
+ 

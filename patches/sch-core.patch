@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 47c00b9..acdc040 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -52,7 +52,7 @@ set(SOURCES_STP_BV
+     STP-BV/STP_BV_P.cpp STP-BV/STP_BigSphere.cpp STP-BV/STP_Torus.cpp)
+ addsourcegroup(SOURCES_STP_BV "STP-BV")
+ 
+-add_library(sch-core SHARED ${SOURCES} ${HEADERS})
++add_library(sch-core STATIC ${SOURCES} ${HEADERS})
+ target_include_directories(
+   sch-core PUBLIC $<BUILD_INTERFACE:${PROJECT_INCLUDE_DIR}>
+                   $<INSTALL_INTERFACE:${include_install_destination}>)

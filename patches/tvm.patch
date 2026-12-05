@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 7b20ec38..e5f8d689 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -273,7 +273,7 @@ endfunction(assign_source_group)
+ assign_source_group("sources" ${TVM_SOURCES})
+ assign_source_group("headers" ${TVM_HEADERS})
+ 
+-add_library(TVM SHARED ${TVM_SOURCES} ${TVM_HEADERS})
++add_library(TVM STATIC ${TVM_SOURCES} ${TVM_HEADERS})
+ target_link_libraries(TVM PUBLIC ${SOLVER_LIBS})
+ 
+ target_link_libraries(TVM PUBLIC ${SOLVER_LIBS})

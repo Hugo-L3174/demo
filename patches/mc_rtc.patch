@@ -1,16 +1,520 @@
+diff --git a/3rd-party/RapidJSON/rapidjson/document.h b/3rd-party/RapidJSON/rapidjson/document.h
+index e3e20dfbdc..1bef391274 100644
+--- a/3rd-party/RapidJSON/rapidjson/document.h
++++ b/3rd-party/RapidJSON/rapidjson/document.h
+@@ -316,7 +316,8 @@ struct GenericStringRef {
+ 
+     GenericStringRef(const GenericStringRef& rhs) : s(rhs.s), length(rhs.length) {}
+ 
+-    GenericStringRef& operator=(const GenericStringRef& rhs) { s = rhs.s; length = rhs.length; }
++    // invalid const assignment (not caught with older clang) https://github.com/Tencent/rapidjson/issues/2347
++    // GenericStringRef& operator=(const GenericStringRef& rhs) { s = rhs.s; length = rhs.length; }
+ 
+     //! implicit conversion to plain CharType pointer
+     operator const Ch *() const { return s; }
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f7cd493e..0d395e13 100644
+index 4a4d1c5988..4399271059 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -198,7 +198,10 @@ endif()
- if(${BUILD_BENCHMARKS})
-   add_subdirectory(benchmarks)
+@@ -124,6 +124,7 @@ option(MC_RTC_BUILD_STATIC
+        OFF
+ )
+ option(MC_RTC_DISABLE_NETWORK "Build without network support" OFF)
++option(MC_RTC_DISABLE_STACKTRACE "Build without stacktrace support" OFF)
+ option(MC_RTC_DEVELOPER_MODE
+        "Disable exact version embedding to speed up recompilations" OFF
+ )
+@@ -148,35 +149,40 @@ if(NOT BUILD_MC_RTC)
  endif()
--add_subdirectory(utils)
-+if(NOT EMSCRIPTEN)
-+  # utils subfolder not needed in wasm
-+  add_subdirectory(utils)
-+endif()
+ message(STATES "Building mc_rtc ${PROJECT_VERSION} from ${PROJECT_SOURCE_DIR}")
  
- if(${PYTHON_BINDING})
-  add_subdirectory(binding/python)
+-set(BOOST_STACKTRACE "")
+-set(BOOST_USE_STACKTRACE_DEFINE "")
+-function(find_best_boost_stacktrace)
+-  set(stacktrace_variants backtrace addr2line basic)
+-  if(WIN32)
+-    set(stacktrace_variants windbg ${stacktrace_variants})
+-  endif()
+-  foreach(variant ${stacktrace_variants})
+-    find_package(Boost QUIET COMPONENTS stacktrace_${variant})
+-    string(TOUPPER "${variant}" VARIANT)
+-    if(Boost_stacktrace_${variant}_FOUND OR Boost_STACKTRACE_${VARIANT}_FOUND)
+-      set(BOOST_STACKTRACE
+-          stacktrace_${variant}
+-          PARENT_SCOPE
+-      )
+-      set(BOOST_USE_STACKTRACE_DEFINE
+-          "BOOST_STACKTRACE_USE_${VARIANT}"
+-          PARENT_SCOPE
+-      )
+-      return()
++if(NOT MC_RTC_DISABLE_STACKTRACE)
++  set(BOOST_STACKTRACE "")
++  set(BOOST_USE_STACKTRACE_DEFINE "")
++  function(find_best_boost_stacktrace)
++    set(stacktrace_variants backtrace addr2line basic)
++    if(WIN32)
++      set(stacktrace_variants windbg ${stacktrace_variants})
+     endif()
+-  endforeach()
+-endfunction()
+-find_best_boost_stacktrace()
+-if(BOOST_STACKTRACE STREQUAL "")
+-  message(
+-    FATAL_ERROR
+-      "No suitable Boost.Stacktrace installed, maybe you are missing some dependencies"
+-  )
++    foreach(variant ${stacktrace_variants})
++      find_package(Boost QUIET COMPONENTS stacktrace_${variant})
++      string(TOUPPER "${variant}" VARIANT)
++      if(Boost_stacktrace_${variant}_FOUND OR Boost_STACKTRACE_${VARIANT}_FOUND)
++        set(BOOST_STACKTRACE
++            stacktrace_${variant}
++            PARENT_SCOPE
++        )
++        set(BOOST_USE_STACKTRACE_DEFINE
++            "BOOST_STACKTRACE_USE_${VARIANT}"
++            PARENT_SCOPE
++        )
++        return()
++      endif()
++    endforeach()
++  endfunction()
++  find_best_boost_stacktrace()
++  if(BOOST_STACKTRACE STREQUAL "")
++    message(
++      FATAL_ERROR
++        "No suitable Boost.Stacktrace installed, maybe you are missing some dependencies"
++    )
++  endif()
++else()
++  set(BOOST_STACKTRACE "")
++  set(BOOST_USE_STACKTRACE_DEFINE "MC_RTC_DISABLE_STACKTRACE")
+ endif()
+ 
+ add_project_dependency(Boost REQUIRED COMPONENTS ${BOOST_STACKTRACE})
+@@ -238,7 +244,10 @@ if(HOST_IS_WSL)
+   message("-- Use wsl-notify-send for notifications at ${WSL_NOTIFY_SEND_LOCATION}")
+ endif()
+ 
+-if(NOT HOST_IS_WSL AND NOT WIN32)
++if(NOT HOST_IS_WSL
++   AND NOT WIN32
++   AND NOT EMSCRIPTEN
++)
+   find_package(mc_rtc_3rd_party_libnotify REQUIRED)
+   message("-- Use libnotify for notifications")
+ elseif(NOT HOST_IS_WSL AND WIN32)
+diff --git a/CMakeModules/CMakeLists.txt b/CMakeModules/CMakeLists.txt
+index 38d1739cb1..8f65bf1684 100644
+--- a/CMakeModules/CMakeLists.txt
++++ b/CMakeModules/CMakeLists.txt
+@@ -27,7 +27,7 @@ if(NOT WIN32 AND NOT MC_RTC_BUILD_STATIC)
+   add3rdpartymodule(ltdl)
+ endif()
+ 
+-if(NOT WIN32)
++if(NOT WIN32 AND NOT EMSCRIPTEN)
+   add3rdpartymodule(libnotify)
+ endif()
+ 
+diff --git a/include/mc_control/MCController.h b/include/mc_control/MCController.h
+index b6a86c0054..8948238976 100644
+--- a/include/mc_control/MCController.h
++++ b/include/mc_control/MCController.h
+@@ -704,7 +704,7 @@ protected:
+   /** FSM contacts */
+   ContactSet contacts_;
+   /** True if contacts were changed in the previous round */
+-  bool contacts_changed_;
++  bool contacts_changed_ = false;
+   /** Data shown in the contacts' table: R1, R1Surface, R2, R2Surface, DoF, Friction */
+   using ContactTableDataT = std::tuple<std::string, std::string, std::string, std::string, std::string, double>;
+   /** Used in GUI display */
+diff --git a/include/mc_control/mc_controller.h b/include/mc_control/mc_controller.h
+index a7d874be2e..274cd59092 100644
+--- a/include/mc_control/mc_controller.h
++++ b/include/mc_control/mc_controller.h
+@@ -110,25 +110,21 @@
+     }();                                                                                                 \
+     }
+ 
+-#  define MULTI_CONTROLLERS_CONSTRUCTOR(NAME0, NEWCTL0, NAME1, NEWCTL1)                                   \
+-    namespace                                                                                             \
+-    {                                                                                                     \
+-    static auto registered = []()                                                                         \
+-    {                                                                                                     \
+-      using TYPE0 = decltype(NEWCTL0);                                                                    \
+-      using TYPE1 = decltype(NEWCTL1);                                                                    \
+-      using fn0_t = std::function<TYPE0 *(const std::shared_ptr<mc_rbdyn::RobotModule> &, const double &, \
+-                                          const mc_control::Configuration &)>;                            \
+-      mc_control::ControllerLoader::loader().register_object(                                             \
+-          NAME0, fn_t([](const std::shared_ptr<mc_rbdyn::RobotModule> & robot, const double & dt,         \
+-                         const mc_control::Configuration & conf) { return new NEWCTL0; }));               \
+-      using fn1_t = std::function<TYPE1 *(const std::shared_ptr<mc_rbdyn::RobotModule> &, const double &, \
+-                                          const mc_control::Configuration &)>;                            \
+-      mc_control::ControllerLoader::loader().register_object(                                             \
+-          NAME1, fn_t([](const std::shared_ptr<mc_rbdyn::RobotModule> & robot, const double & dt,         \
+-                         const mc_control::Configuration & conf) { return new NEWCTL1; }));               \
+-      return true;                                                                                        \
+-    }();                                                                                                  \
++#  define MULTI_CONTROLLERS_CONSTRUCTOR(NAME0, NEWCTL0, NAME1, NEWCTL1)                                          \
++    namespace                                                                                                    \
++    {                                                                                                            \
++    static auto registered = []()                                                                                \
++    {                                                                                                            \
++      using fn_t = std::function<mc_control::MCController *(const std::shared_ptr<mc_rbdyn::RobotModule> &,      \
++                                                            const double &, const mc_control::Configuration &)>; \
++      mc_control::ControllerLoader::loader().register_object(                                                    \
++          NAME0, fn_t([](const std::shared_ptr<mc_rbdyn::RobotModule> & rm, const double & dt,                   \
++                         [[maybe_unused]] const mc_control::Configuration & config) { return new NEWCTL0; }));   \
++      mc_control::ControllerLoader::loader().register_object(                                                    \
++          NAME1, fn_t([](const std::shared_ptr<mc_rbdyn::RobotModule> & rm, const double & dt,                   \
++                         [[maybe_unused]] const mc_control::Configuration & config) { return new NEWCTL1; }));   \
++      return true;                                                                                               \
++    }();                                                                                                         \
+     }
+ 
+ #  define SIMPLE_CONTROLLER_CONSTRUCTOR(NAME, TYPE)                                                     \
+diff --git a/include/mc_rtc/gui/StateBuilder.hpp b/include/mc_rtc/gui/StateBuilder.hpp
+index c8d9ccef99..c5d52ffa5a 100644
+--- a/include/mc_rtc/gui/StateBuilder.hpp
++++ b/include/mc_rtc/gui/StateBuilder.hpp
+@@ -152,7 +152,7 @@ void StateBuilder::addXYPlot(const std::string & name,
+     return;
+   }
+   // One entry for the type, the plot id, the name, the x and y axis configs
+-  uint64_t sz = 6;
++  size_t sz = 6;
+   uint64_t id = ++plot_id_;
+   plot_callback_function_t cb = [id, sz, xConfig, yLeftConfig, yRightConfig](mc_rtc::MessagePackBuilder & builder,
+                                                                              const std::string & name, bool update)
+@@ -193,7 +193,7 @@ void StateBuilder::addPlot(const std::string & name,
+     return;
+   }
+   // One entry for the type, the plot id, the name, the abscissa and both axis configs
+-  uint64_t sz = 6;
++  size_t sz = 6;
+   uint64_t id = ++plot_id_;
+   plot_callback_function_t cb = [abscissa, id, sz, yLeftConfig, yRightConfig](mc_rtc::MessagePackBuilder & builder,
+                                                                               const std::string & name, bool update)
+diff --git a/include/mc_rtc/logging.h b/include/mc_rtc/logging.h
+index 9a3e10d91e..e0c26567f1 100644
+--- a/include/mc_rtc/logging.h
++++ b/include/mc_rtc/logging.h
+@@ -12,8 +12,10 @@
+ #include <spdlog/fmt/ostr.h>
+ #include <spdlog/logger.h>
+ 
+-#define BOOST_STACKTRACE_LINK
+-#include <boost/stacktrace.hpp>
++#ifndef MC_RTC_DISABLE_STACKTRACE
++#  define BOOST_STACKTRACE_LINK
++#  include <boost/stacktrace.hpp>
++#endif
+ 
+ namespace mc_rtc
+ {
+@@ -47,7 +49,9 @@ void error_and_throw [[noreturn]](const S & format, Args &&... args)
+   }
+   details::notify(message);
+   details::cerr().critical(message);
++#ifndef MC_RTC_DISABLE_STACKTRACE
+   details::cerr().critical("=== Backtrace ===\n{}", MC_FMT_STREAMED(boost::stacktrace::stacktrace()));
++#endif
+   throw ExceptionT(message);
+ }
+ 
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 4fb2612277..0e159a4336 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -77,6 +77,12 @@ macro(install_mc_rtc_lib MC_LIB)
+   )
+ endmacro()
+ 
++if(MC_RTC_BUILD_STATIC OR EMSCRIPTEN)
++  set(MC_RTC_LIBRARY_TYPE STATIC)
++else()
++  set(MC_RTC_LIBRARY_TYPE SHARED)
++endif()
++
+ configure_file(mc_rtc/loader.in.cpp "${CMAKE_CURRENT_BINARY_DIR}/mc_rtc/loader.cpp")
+ 
+ set(VERSION_HEADER "${PROJECT_BINARY_DIR}/include/mc_rtc/version.h")
+@@ -148,14 +154,14 @@ set(mc_rtc_utils_HDR
+     ../include/mc_rtc/SignalSlot.h
+ )
+ 
+-add_library(mc_rtc_utils SHARED ${mc_rtc_utils_SRC} ${mc_rtc_utils_HDR})
++add_library(mc_rtc_utils ${MC_RTC_LIBRARY_TYPE} ${mc_rtc_utils_SRC} ${mc_rtc_utils_HDR})
+ set_target_properties(mc_rtc_utils PROPERTIES COMPILE_FLAGS "-DMC_RTC_UTILS_EXPORTS")
+ target_include_directories(mc_rtc_utils PRIVATE "${PROJECT_BINARY_DIR}/include/mc_rtc")
+ target_compile_definitions(mc_rtc_utils PUBLIC ${BOOST_USE_STACKTRACE_DEFINE})
+ target_link_libraries(
+   mc_rtc_utils
+-  PUBLIC SpaceVecAlg::SpaceVecAlg Boost::${BOOST_STACKTRACE} Boost::disable_autolinking
+-         ${YAML_CPP_TARGET} spdlog::spdlog ${CMAKE_DL_LIBS}
++  PUBLIC SpaceVecAlg::SpaceVecAlg Boost::disable_autolinking ${YAML_CPP_TARGET}
++         spdlog::spdlog ${CMAKE_DL_LIBS}
+   PRIVATE $<BUILD_INTERFACE:mc_rtc_3rd_party::RapidJSON>
+ )
+ # link with ros-agnostic functions in mc_rtc_ros_compat
+@@ -174,6 +180,8 @@ elseif(HOST_IS_WSL)
+     "${CMAKE_CURRENT_BINARY_DIR}/mc_rtc/internals/logging.h"
+   )
+   target_include_directories(mc_rtc_utils PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mc_rtc")
++elseif(EMSCRIPTEN)
++  # Nothing to do, no notifs needed
+ else()
+   set(WinToast_DIR "${PROJECT_SOURCE_DIR}/3rd-party/WinToast/src")
+   target_sources(
+@@ -193,6 +201,9 @@ else()
+     mc_rtc_utils PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/3rd-party/mpack>
+   )
+ endif()
++if(NOT MC_RTC_DISABLE_STACKTRACE)
++  target_link_libraries(mc_rtc_utils PUBLIC Boost::${BOOST_STACKTRACE})
++endif()
+ if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang"
+    AND NOT EMSCRIPTEN
+    AND NOT APPLE
+@@ -205,7 +216,9 @@ set(mc_rtc_loader_SRC "${CMAKE_CURRENT_BINARY_DIR}/mc_rtc/loader.cpp")
+ 
+ set(mc_rtc_loader_HDR ../include/mc_rtc/loader.h ../include/mc_rtc/loader_api.h)
+ 
+-add_library(mc_rtc_loader SHARED ${mc_rtc_loader_SRC} ${mc_rtc_loader_HDR})
++add_library(
++  mc_rtc_loader ${MC_RTC_LIBRARY_TYPE} ${mc_rtc_loader_SRC} ${mc_rtc_loader_HDR}
++)
+ set_target_properties(mc_rtc_loader PROPERTIES COMPILE_FLAGS "-DMC_RTC_LOADER_EXPORTS")
+ target_link_libraries(mc_rtc_loader PUBLIC Boost::disable_autolinking mc_rtc_utils)
+ if(NOT Boost_USE_STATIC_LIBS)
+@@ -342,7 +355,10 @@ set(mc_tvm_SRC
+     mc_tvm/VectorOrientationFunction.cpp
+ )
+ 
+-add_library(mc_rbdyn SHARED ${mc_rbdyn_SRC} ${mc_rbdyn_HDR} ${mc_tvm_SRC} ${mc_tvm_HDR})
++add_library(
++  mc_rbdyn ${MC_RTC_LIBRARY_TYPE} ${mc_rbdyn_SRC} ${mc_rbdyn_HDR} ${mc_tvm_SRC}
++           ${mc_tvm_HDR}
++)
+ target_compile_definitions(mc_rbdyn PRIVATE "-DMC_RBDYN_EXPORTS" "-DMC_TVM_EXPORTS")
+ target_link_libraries(
+   mc_rbdyn
+@@ -356,7 +372,7 @@ target_link_libraries(
+     TVM::TVM
+     mesh_sampling::mesh_sampling # privately links against Qhull::qhull_r Qhull::qhullcpp
+ )
+-target_link_libraries(mc_rbdyn PRIVATE Qhull::qhull_r Qhull::qhullcpp)
++# target_link_libraries(mc_rbdyn PRIVATE Qhull::qhull_r Qhull::qhullcpp)
+ target_compile_definitions(mc_rbdyn PUBLIC -DUSE_UNSTABLE_GEOS_CPP_API)
+ 
+ if(MC_RTC_BUILD_STATIC)
+@@ -425,7 +441,7 @@ set(mc_rtc_gui_HDR
+     ../include/mc_rbdyn/gui/RobotSurface.h
+ )
+ 
+-add_library(mc_rtc_gui SHARED ${mc_rtc_gui_SRC} ${mc_rtc_gui_HDR})
++add_library(mc_rtc_gui ${MC_RTC_LIBRARY_TYPE} ${mc_rtc_gui_SRC} ${mc_rtc_gui_HDR})
+ set_target_properties(mc_rtc_gui PROPERTIES COMPILE_FLAGS "-DMC_RTC_GUI_EXPORTS")
+ target_link_libraries(mc_rtc_gui PUBLIC mc_rbdyn)
+ install_mc_rtc_lib(mc_rtc_gui)
+@@ -478,7 +494,7 @@ set(mc_solver_HDR
+     ../include/mc_tasks/MetaTask.h
+ )
+ 
+-add_library(mc_solver SHARED ${mc_solver_SRC} ${mc_solver_HDR})
++add_library(mc_solver ${MC_RTC_LIBRARY_TYPE} ${mc_solver_SRC} ${mc_solver_HDR})
+ set_target_properties(mc_solver PROPERTIES COMPILE_FLAGS "-DMC_SOLVER_EXPORTS")
+ target_link_libraries(mc_solver PUBLIC mc_rbdyn mc_rtc_gui)
+ install_mc_rtc_lib(mc_solver)
+@@ -499,7 +515,9 @@ set(mc_trajectory_HDR
+     ../include/mc_trajectory/LinearInterpolation.h
+ )
+ 
+-add_library(mc_trajectory SHARED ${mc_trajectory_SRC} ${mc_trajectory_HDR})
++add_library(
++  mc_trajectory ${MC_RTC_LIBRARY_TYPE} ${mc_trajectory_SRC} ${mc_trajectory_HDR}
++)
+ set_target_properties(mc_trajectory PROPERTIES COMPILE_FLAGS "-DMC_TRAJECTORY_EXPORTS")
+ target_link_libraries(mc_trajectory PUBLIC ndcurves::ndcurves mc_rtc::mc_rtc_gui)
+ install_mc_rtc_lib(mc_trajectory)
+@@ -571,7 +589,7 @@ set(mc_tasks_HDR
+     ../include/mc_tasks/lipm_stabilizer/ZMPCC.h
+ )
+ 
+-add_library(mc_tasks SHARED ${mc_tasks_SRC} ${mc_tasks_HDR})
++add_library(mc_tasks ${MC_RTC_LIBRARY_TYPE} ${mc_tasks_SRC} ${mc_tasks_HDR})
+ set_target_properties(mc_tasks PROPERTIES COMPILE_FLAGS "-DMC_TASKS_EXPORTS")
+ target_link_libraries(
+   mc_tasks
+@@ -589,7 +607,7 @@ set(mc_planning_SRC mc_planning/Pendulum.cpp)
+ 
+ set(mc_planning_HDR ../include/mc_planning/Pendulum.h ../include/mc_planning/api.h)
+ 
+-add_library(mc_planning SHARED ${mc_planning_SRC} ${mc_planning_HDR})
++add_library(mc_planning ${MC_RTC_LIBRARY_TYPE} ${mc_planning_SRC} ${mc_planning_HDR})
+ set_target_properties(mc_planning PROPERTIES COMPILE_FLAGS "-DMC_PLANNING_EXPORTS")
+ target_link_libraries(mc_planning PUBLIC mc_rbdyn)
+ install_mc_rtc_lib(mc_planning)
+@@ -664,8 +682,8 @@ set(mc_control_HDR
+ )
+ 
+ add_library(
+-  mc_control SHARED ${mc_control_SRC} ${mc_observers_SRC} ${mc_control_HDR}
+-                    ${mc_observers_HDR}
++  mc_control ${MC_RTC_LIBRARY_TYPE} ${mc_control_SRC} ${mc_observers_SRC}
++             ${mc_control_HDR} ${mc_observers_HDR}
+ )
+ set_target_properties(mc_control PROPERTIES COMPILE_FLAGS "-DMC_CONTROL_EXPORTS")
+ target_link_libraries(
+@@ -688,7 +706,10 @@ set(mc_control_client_HDR ../include/mc_control/client_api.h
+                           ../include/mc_control/ControllerClient.h
+ )
+ 
+-add_library(mc_control_client SHARED ${mc_control_client_SRC} ${mc_control_client_HDR})
++add_library(
++  mc_control_client ${MC_RTC_LIBRARY_TYPE} ${mc_control_client_SRC}
++                    ${mc_control_client_HDR}
++)
+ set_target_properties(
+   mc_control_client PROPERTIES COMPILE_FLAGS "-DMC_CONTROL_CLIENT_EXPORTS"
+ )
+diff --git a/src/mc_control/ControllerLoader.cpp b/src/mc_control/ControllerLoader.cpp
+index 4dadbbc87f..eaf82c1453 100644
+--- a/src/mc_control/ControllerLoader.cpp
++++ b/src/mc_control/ControllerLoader.cpp
+@@ -8,7 +8,7 @@ std::unique_ptr<mc_rtc::ObjectLoader<MCController>> ControllerLoader::loader_;
+ mc_rtc::ObjectLoader<MCController> & ControllerLoader::loader()
+ {
+   if(loader_) { return *loader_; }
+-  loader_.reset(new mc_rtc::ObjectLoader<MCController>("MC_RTC_CONTROLLER", {}, false, false));
++  loader_.reset(new mc_rtc::ObjectLoader<MCController>("MC_RTC_CONTROLLER", {}, false));
+   return *loader_;
+ }
+ 
+diff --git a/src/mc_control/GlobalPluginLoader.cpp b/src/mc_control/GlobalPluginLoader.cpp
+index 19b99cacf0..b10fa06384 100644
+--- a/src/mc_control/GlobalPluginLoader.cpp
++++ b/src/mc_control/GlobalPluginLoader.cpp
+@@ -8,7 +8,7 @@ std::unique_ptr<mc_rtc::ObjectLoader<GlobalPlugin>> GlobalPluginLoader::loader_;
+ mc_rtc::ObjectLoader<GlobalPlugin> & GlobalPluginLoader::loader()
+ {
+   if(loader_) { return *loader_; }
+-  loader_.reset(new mc_rtc::ObjectLoader<GlobalPlugin>("MC_RTC_GLOBAL_PLUGIN", {}, false, false));
++  loader_.reset(new mc_rtc::ObjectLoader<GlobalPlugin>("MC_RTC_GLOBAL_PLUGIN", {}, false));
+   return *loader_;
+ }
+ 
+diff --git a/src/mc_control/fsm/CMakeLists.txt b/src/mc_control/fsm/CMakeLists.txt
+index 24da9a4eda..46c032cccc 100644
+--- a/src/mc_control/fsm/CMakeLists.txt
++++ b/src/mc_control/fsm/CMakeLists.txt
+@@ -22,7 +22,7 @@ if(${PYTHON_BINDING})
+   list(APPEND fsm_controller_SRC PythonState.cpp)
+ endif()
+ 
+-add_library(mc_control_fsm SHARED ${fsm_controller_SRC} ${fsm_controller_HDR})
++add_library(mc_control_fsm STATIC ${fsm_controller_SRC} ${fsm_controller_HDR})
+ set_target_properties(
+   mc_control_fsm PROPERTIES COMPILE_FLAGS "-DMC_CONTROL_FSM_EXPORTS"
+ )
+diff --git a/src/mc_control/samples/Impedance/CMakeLists.txt b/src/mc_control/samples/Impedance/CMakeLists.txt
+index c8f0e3e8db..a5f84da416 100644
+--- a/src/mc_control/samples/Impedance/CMakeLists.txt
++++ b/src/mc_control/samples/Impedance/CMakeLists.txt
+@@ -2,4 +2,7 @@
+ # Copyright 2015-2020 CNRS-UM LIRMM, CNRS-AIST JRL
+ #
+ 
+-add_controller("impedance" "mc_impedance_controller.cpp" "mc_impedance_controller.h")
++add_controller(
++  "impedance" "${CMAKE_CURRENT_SOURCE_DIR}/mc_impedance_controller.cpp"
++  "${CMAKE_CURRENT_SOURCE_DIR}/mc_impedance_controller.h"
++)
+diff --git a/src/mc_observers/CMakeLists.txt b/src/mc_observers/CMakeLists.txt
+index f0284beb15..b407dd06e6 100644
+--- a/src/mc_observers/CMakeLists.txt
++++ b/src/mc_observers/CMakeLists.txt
+@@ -3,10 +3,15 @@ macro(add_observer observer_base)
+   set(observer_HDR ${MC_RTC_SOURCE_DIR}/include/mc_observers/api.h
+                    ${MC_RTC_SOURCE_DIR}/include/mc_observers/${observer_base}.h
+   )
+-  if(MC_RTC_BUILD_STATIC)
+-    target_sources(mc_observers PRIVATE ${observer_SRC} ${observer_HDR})
++
++  if(MC_RTC_BUILD_STATIC OR EMSCRIPTEN)
++    # Static/Emscripten builds cannot load observers at runtime: compile each
++    # observer into mc_control (the target exported as mc_observers) so that its
++    # MC_RTC_OBSERVER registration object is always part of the library.
++    # Consumers that whole-archive mc_control then see every observer.
++    target_sources(mc_control PRIVATE ${observer_SRC} ${observer_HDR})
+     target_include_directories(
+-      mc_observers PRIVATE $<BUILD_INTERFACE:${MC_RTC_SOURCE_DIR}/include/mc_observers>
++      mc_control PRIVATE $<BUILD_INTERFACE:${MC_RTC_SOURCE_DIR}/include/mc_observers>
+     )
+   else()
+     add_library(${observer_base} SHARED ${observer_SRC} ${observer_HDR})
+@@ -42,7 +47,7 @@ add_observer(EncoderObserver)
+ add_observer(BodySensorObserver)
+ add_observer(KinematicInertialPoseObserver)
+ add_observer(KinematicInertialObserver)
+-if(NOT MC_RTC_BUILD_STATIC)
++if(NOT (MC_RTC_BUILD_STATIC OR EMSCRIPTEN))
+   target_link_libraries(KinematicInertialObserver PUBLIC KinematicInertialPoseObserver)
+   set_target_properties(
+     KinematicInertialObserver PROPERTIES INSTALL_RPATH
+@@ -50,7 +55,7 @@ if(NOT MC_RTC_BUILD_STATIC)
+   )
+ endif()
+ 
+-if(NOT MC_RTC_BUILD_STATIC)
++if(NOT (MC_RTC_BUILD_STATIC OR EMSCRIPTEN))
+   install(
+     EXPORT mc_rtc_observers
+     NAMESPACE mc_observers::
+diff --git a/src/mc_rtc/iterate_binary_log.cpp b/src/mc_rtc/iterate_binary_log.cpp
+index 7cc2ff3c46..310ced73f1 100644
+--- a/src/mc_rtc/iterate_binary_log.cpp
++++ b/src/mc_rtc/iterate_binary_log.cpp
+@@ -56,12 +56,13 @@ bool iterate_binary_log(const std::string & f,
+     uint64_t entrySize = 0;
+     ifs.read((char *)&entrySize, sizeof(uint64_t));
+     if(!ifs) { break; }
+-    while(buffer.size() < entrySize) { buffer.resize(2 * buffer.size()); }
+-    ifs.read(buffer.data(), static_cast<int>(entrySize));
++    const auto entrySizeSizeT = static_cast<size_t>(entrySize);
++    while(buffer.size() < entrySizeSizeT) { buffer.resize(2 * buffer.size()); }
++    ifs.read(buffer.data(), static_cast<int>(entrySizeSizeT));
+     if(!ifs) { break; }
+     bool keys_changed = false;
+     std::vector<Logger::GUIEvent> events;
+-    internal::LogEntry log(version, buffer, entrySize, meta, keys, events, keys_changed, extract);
++    internal::LogEntry log(version, buffer, entrySizeSizeT, meta, keys, events, keys_changed, extract);
+     if(!log.valid()) { return false; }
+     if(extract_t)
+     {
+@@ -93,7 +94,7 @@ bool iterate_binary_log(const std::string & f,
+     if(!callback(
+            IterateBinaryLogData{keys_str, log.records(), events, t,
+                                 [&log](mc_rtc::MessagePackBuilder & builder, const std::vector<std::string> & keys)
+-                                { log.copy(builder, keys); }, buffer.data(), entrySize, meta}))
++                                { log.copy(builder, keys); }, buffer.data(), entrySizeSizeT, meta}))
+     {
+       return false;
+     }
+diff --git a/src/mc_rtc/logging.cpp b/src/mc_rtc/logging.cpp
+index b59393ccbc..0aae924ae3 100644
+--- a/src/mc_rtc/logging.cpp
++++ b/src/mc_rtc/logging.cpp
+@@ -174,7 +174,9 @@ void disable_notifications()
+ 
+ void notify(const std::string & message)
+ {
++#if defined(MC_RTC_HAS_LIBNOTIFY) || defined(MC_RTC_HAS_WINTOAST) || defined(MC_RTC_HAS_WSL_NOTIFY_SEND)
+   if(NOTIFICATIONS_ENABLED) { do_notify(message); }
++#endif
+ }
+ 
+ } // namespace details
